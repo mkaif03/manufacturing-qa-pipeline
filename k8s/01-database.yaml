@@ -1,0 +1,105 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: manufacturing-pipeline
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-init-scripts
+  namespace: manufacturing-pipeline
+data:
+  01_postgres_schema.sql: |
+    CREATE TABLE IF NOT EXISTS machines (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name VARCHAR(255) NOT NULL,
+        model VARCHAR(255),
+        location VARCHAR(255),
+        installed_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS production_batches (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        machine_id UUID NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+        batch_number VARCHAR(100) NOT NULL UNIQUE,
+        start_time TIMESTAMPTZ NOT NULL,
+        end_time TIMESTAMPTZ,
+        total_processed INT DEFAULT 0,
+        total_passed INT DEFAULT 0,
+        total_defects INT DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'IN_PROGRESS'
+    );
+    CREATE TABLE IF NOT EXISTS defect_records (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        batch_id UUID NOT NULL REFERENCES production_batches(id) ON DELETE CASCADE,
+        detected_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        defect_type VARCHAR(100) NOT NULL,
+        severity VARCHAR(50) NOT NULL,
+        notes TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_production_batches_machine ON production_batches(machine_id);
+    CREATE INDEX IF NOT EXISTS idx_defect_records_batch ON defect_records(batch_id);
+
+  02_timescale_schema.sql: |
+    CREATE EXTENSION IF NOT EXISTS timescaledb;
+    CREATE TABLE IF NOT EXISTS machine_telemetry (
+        time TIMESTAMPTZ NOT NULL,
+        machine_id UUID NOT NULL,
+        temperature NUMERIC(10, 4),
+        spindle_speed NUMERIC(10, 4),
+        vibration NUMERIC(10, 4)
+    );
+    SELECT create_hypertable(
+        'machine_telemetry', 
+        'time', 
+        chunk_time_interval => INTERVAL '1 day',
+        if_not_exists => TRUE
+    );
+    CREATE INDEX IF NOT EXISTS idx_machine_telemetry_machine_time 
+        ON machine_telemetry (machine_id, time DESC);
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: timescaledb
+  namespace: manufacturing-pipeline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: timescaledb
+  template:
+    metadata:
+      labels:
+        app: timescaledb
+    spec:
+      containers:
+        - name: timescaledb
+          image: timescale/timescaledb:latest-pg14
+          env:
+            - name: POSTGRES_PASSWORD
+              value: "postgres"
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /docker-entrypoint-initdb.d
+            - name: pg-data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: init-scripts
+          configMap:
+            name: db-init-scripts
+        - name: pg-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: timescaledb-svc
+  namespace: manufacturing-pipeline
+spec:
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    app: timescaledb

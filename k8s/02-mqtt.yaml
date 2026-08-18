@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mqtt-broker
+  namespace: manufacturing-pipeline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mqtt-broker
+  template:
+    metadata:
+      labels:
+        app: mqtt-broker
+    spec:
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2
+          ports:
+            - containerPort: 1883
+          # Using anonymous auth for internal cluster testing
+          command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+          volumeMounts:
+            - name: config
+              mountPath: /mosquitto-no-auth.conf
+              subPath: mosquitto-no-auth.conf
+      volumes:
+        - name: config
+          configMap:
+            name: mosquitto-config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mosquitto-config
+  namespace: manufacturing-pipeline
+data:
+  mosquitto-no-auth.conf: |
+    listener 1883
+    allow_anonymous true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mqtt-broker-svc
+  namespace: manufacturing-pipeline
+spec:
+  ports:
+    - port: 1883
+      targetPort: 1883
+  selector:
+    app: mqtt-broker

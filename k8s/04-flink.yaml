@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flink-processor
+  namespace: manufacturing-pipeline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: flink-processor
+  template:
+    metadata:
+      labels:
+        app: flink-processor
+    spec:
+      containers:
+        - name: processor
+          image: flink-processor:latest
+          imagePullPolicy: Never
+          env:
+            - name: MQTT_BROKER_HOST
+              value: "mqtt-broker-svc"
+            - name: DB_HOST
+              value: "timescaledb-svc"
+            - name: DB_USER
+              value: "postgres"
+            - name: DB_PASS
+              value: "postgres"
+            - name: DB_NAME
+              value: "postgres"
