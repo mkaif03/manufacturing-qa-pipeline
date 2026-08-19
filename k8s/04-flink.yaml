@@ -14,9 +14,9 @@ spec:
         app: flink-processor
     spec:
       containers:
-        - name: processor
-          image: flink-processor:latest
-          imagePullPolicy: Never
+        - name: flink-processor
+          image: gcr.io/YOUR_PROJECT_ID/flink-processor:latest
+          imagePullPolicy: Always
           env:
             - name: MQTT_BROKER_HOST
               value: "mqtt-broker-svc"
