@@ -43,10 +43,16 @@ data:
     CREATE EXTENSION IF NOT EXISTS timescaledb;
     CREATE TABLE IF NOT EXISTS machine_telemetry (
         time TIMESTAMPTZ NOT NULL,
-        machine_id UUID NOT NULL,
-        temperature NUMERIC(10, 4),
-        spindle_speed NUMERIC(10, 4),
-        vibration NUMERIC(10, 4)
+        machine_id VARCHAR(50) NOT NULL,
+        batch_id VARCHAR(50),
+        temperature DOUBLE PRECISION,
+        spindle_speed DOUBLE PRECISION,
+        vibration DOUBLE PRECISION,
+        pressure DOUBLE PRECISION,
+        humidity DOUBLE PRECISION,
+        motor_current DOUBLE PRECISION,
+        coolant_flow DOUBLE PRECISION,
+        status VARCHAR(20)
     );
     SELECT create_hypertable(
         'machine_telemetry', 
