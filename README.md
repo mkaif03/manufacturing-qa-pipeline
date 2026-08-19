@@ -90,5 +90,58 @@ python simulate_gateway.py
 
 ---
 
+## ☁️ Google Kubernetes Engine (GCP) Deployment
+
+If you are deploying this to a free-tier GKE cluster on Google Cloud, you can use Google Cloud Shell to deploy the infrastructure in minutes:
+
+### 1. Provision the Cluster
+```bash
+gcloud container clusters create qa-cluster \
+  --zone us-central1-a \
+  --num-nodes 2 \
+  --machine-type e2-medium
+```
+
+### 2. Apply the Deployments
+Because the images are hosted on Google Container Registry (GCR), you can simply apply the manifests:
+```bash
+kubectl create namespace manufacturing-pipeline
+kubectl apply -f k8s/
+```
+
+### 3. Initialize the Cloud Database
+To ensure the correct schema and foreign key relationships are set up, run the following commands to inject the SQL definitions:
+```bash
+kubectl exec -i deployment/timescaledb -n manufacturing-pipeline -- psql -U postgres -d postgres -c "DROP TABLE IF EXISTS machine_telemetry CASCADE;"
+kubectl exec -i deployment/timescaledb -n manufacturing-pipeline -- psql -U postgres -d postgres < db_init/02_timescale_schema.sql
+
+# Seed initial machines and batches
+kubectl exec -i deployment/timescaledb -n manufacturing-pipeline -- psql -U postgres -d postgres -c "
+INSERT INTO machines (id, name, model, location) VALUES 
+('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'CNC Milling Machine Alpha', 'Haas VF-2', 'Zone A'),
+('b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22', 'Industrial Lathe Beta', 'Mazak QTU', 'Zone B')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO production_batches (id, machine_id, batch_number, start_time, status) VALUES 
+('c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a33', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'BATCH-1001', NOW(), 'IN_PROGRESS'),
+('d0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44', 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22', 'BATCH-1002', NOW(), 'IN_PROGRESS')
+ON CONFLICT (id) DO NOTHING;
+"
+
+# Set up user credentials
+kubectl exec deployment/timescaledb -n manufacturing-pipeline -- psql -U postgres -d postgres -c "CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username VARCHAR(50) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL, role VARCHAR(20) NOT NULL);"
+POD=$(kubectl get pods -n manufacturing-pipeline -l app=flask-api -o jsonpath="{.items[0].metadata.name}")
+kubectl cp fix_users.py manufacturing-pipeline/$POD:/app/fix_users.py
+kubectl exec -n manufacturing-pipeline $POD -- python /app/fix_users.py
+```
+
+### 4. Fetch the Live IP
+Wait for the LoadBalancer to spin up, then fetch your public dashboard IP:
+```bash
+kubectl get svc flask-api-svc -n manufacturing-pipeline
+```
+
+---
+
 ## 📝 License
 This project is for educational and portfolio purposes. Feel free to fork and modify!
